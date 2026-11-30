@@ -1,4 +1,4 @@
-const CACHE_NAME = 'carpeta-virtual-v4'; // <-- Cambia a v4
+const CACHE_NAME = 'carpeta-virtual-v1'; // Súbelo en +1 cuando hagas cambios grandes
 
 const ARCHIVOS_OFFLINE = [
   './',
@@ -16,9 +16,8 @@ const ARCHIVOS_OFFLINE = [
   './ddr.pdf'
 ];
 
-// Al instalar, fuerza a tomar el control inmediatamente
 self.addEventListener('install', event => {
-  self.skipWaiting();
+  self.skipWaiting(); // Obliga a tomar el control sin esperar a que cierren la app
   event.waitUntil(
     caches.open(CACHE_NAME).then(cache => {
       return Promise.all(
@@ -30,27 +29,26 @@ self.addEventListener('install', event => {
   );
 });
 
-// Al activar, borra versiones viejas y reclama clientes
 self.addEventListener('activate', event => {
   event.waitUntil(
     caches.keys().then(keys => {
       return Promise.all(
         keys.map(key => {
-          if (key !== CACHE_NAME) return caches.delete(key);
+          if (key !== CACHE_NAME) return caches.delete(key); // Borra memorias viejas
         })
       );
-    }).then(() => self.clients.claim())
+    }).then(() => self.clients.claim()) // Toma el control inmediato de todas las pantallas abiertas
   );
 });
 
-// NETWORK FIRST
 self.addEventListener('fetch', event => {
   if (event.request.method !== 'GET' || !event.request.url.startsWith(self.location.origin)) {
     return;
   }
 
+  // Si hay internet, siempre trae la copia más fresca saltándose la caché HTTP (cache: 'no-store')
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, { cache: 'no-store' })
       .then(response => {
         if (response && response.status === 200) {
           const responseClone = response.clone();
@@ -60,7 +58,6 @@ self.addEventListener('fetch', event => {
         }
         return response;
       })
-      .catch(() => caches.match(event.request))
+      .catch(() => caches.match(event.request, { ignoreSearch: true })) // Si no hay internet, usa la copia guardada
   );
 });
-
