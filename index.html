@@ -309,16 +309,32 @@
     .modal-body {
       flex: 1;
       display: flex;
+      flex-direction: column;
       align-items: center;
       justify-content: center;
       overflow: auto;
+      gap: 14px;
     }
 
     .modal-body img {
       max-width: 100%;
-      max-height: 85vh;
+      max-height: 75vh;
       border-radius: 8px;
       box-shadow: 0 8px 25px rgba(0,0,0,0.7);
+    }
+
+    .btn-descargar-visor {
+      padding: 10px 20px;
+      background: linear-gradient(135deg, #d4af37 0%, #aa820a 100%);
+      color: #000;
+      border: none;
+      border-radius: 8px;
+      font-size: 13px;
+      font-weight: 800;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
     }
 
     /* Cuadros de Diálogo */
@@ -529,6 +545,9 @@
   </div>
   <div class="modal-body">
     <img id="modalImg" src="" alt="Soporte visual">
+    <button class="btn-descargar-visor" onclick="descargarImagenVisor()">
+      📥 Guardar Imagen en el Dispositivo
+    </button>
   </div>
 </div>
 
@@ -573,18 +592,22 @@
     estado: "VERIFICADO / ACTIVO"
   };
 
+  // VERSIÓN DE LOS ARCHIVOS (Sube este número a "2", "3", etc., si reemplazas un PDF o foto con el mismo nombre)
+  const VERSION_ARCHIVOS = "1";
+  let archivoImagenActual = "";
+
   // Retorna el PIN activo
   function obtenerPinActivo() {
     return localStorage.getItem("tf_pin_usuario") || PIN_POR_DEFECTO;
   }
 
-  // CONFIGURACIÓN DE VISIBILIDAD DE DOCUMENTOS
+  // CONFIGURACIÓN DE VISIBILIDAD DE DOCUMENTOS (true = visible, false = oculto)
   const DOCUMENTOS_ACTIVOS = {
     tienePasaporte: true,
     tieneVouchers: true,
     tieneContrarecibos: true,
     tieneContratos: false,
-    tieneW8: false // <-- Si no tiene W-8BEN, déjalo en false
+    tieneW8: false // <-- Cambia a true si tiene W-8BEN
   };
 
   function aplicarConfiguracionDocumentos() {
@@ -606,11 +629,17 @@
       elTitulo.classList.add("hidden");
     }
 
-    // Ocultar W-8BEN si está en false
     const elW8 = document.getElementById("btnW8");
     if (elW8 && !DOCUMENTOS_ACTIVOS.tieneW8) {
       elW8.classList.add("hidden");
     }
+
+    // Inyecta la versión (?v=...) a los enlaces PDF para evitar caché viejo
+    const enlacesPdf = document.querySelectorAll('a[href$=".pdf"]');
+    enlacesPdf.forEach(function(enlace) {
+      const hrefBase = enlace.getAttribute('href').split('?')[0];
+      enlace.setAttribute('href', hrefBase + '?v=' + VERSION_ARCHIVOS);
+    });
   }
 
   function validarPIN() {
@@ -735,8 +764,9 @@
     const elImg = document.getElementById("modalImg");
     const modal = document.getElementById("modalVisor");
 
+    archivoImagenActual = archivo;
     if (elTitulo) elTitulo.innerText = titulo;
-    if (elImg) elImg.src = archivo;
+    if (elImg) elImg.src = archivo + "?v=" + VERSION_ARCHIVOS;
     if (modal) modal.classList.remove("hidden");
   }
 
@@ -745,6 +775,22 @@
     const elImg = document.getElementById("modalImg");
     if (modal) modal.classList.add("hidden");
     if (elImg) elImg.src = "";
+    archivoImagenActual = "";
+  }
+
+  function descargarImagenVisor() {
+    if (!archivoImagenActual) return;
+    fetch(archivoImagenActual)
+      .then(res => res.blob())
+      .then(blob => {
+        const a = document.createElement("a");
+        a.href = window.URL.createObjectURL(blob);
+        a.download = archivoImagenActual;
+        document.body.appendChild(a);
+        a.click();
+        document.body.removeChild(a);
+      })
+      .catch(() => window.open(archivoImagenActual, "_blank"));
   }
 
   document.addEventListener("DOMContentLoaded", function() {
@@ -773,8 +819,9 @@
   // GENERAR REPORTE PDF
   function generarReporte() {
     const fecha = new Date().toLocaleDateString("es-CO", { year: 'numeric', month: 'long', day: 'numeric' });
-    const rutaBase = window.location.href.split('?')[0].split('#')[0];
-    const urlBase = rutaBase.substring(0, rutaBase.lastIndexOf('/') + 1);
+    const origen = window.location.origin;
+    const rutaCarpeta = window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1);
+    const urlBase = origen + rutaCarpeta;
 
     const listaDocumentos = [
       { nombre: "Cédula de Ciudadanía (Soporte biométrico)", archivo: "cedula.jpg", tipo: "IMAGEN", visible: true },
@@ -793,6 +840,10 @@
     listaDocumentos.forEach(function(doc) {
       if (doc.visible) {
         const linkCompleto = urlBase + doc.archivo;
+        const botonAccion = doc.tipo === 'IMAGEN'
+          ? `<button onclick="descargarImagen('${linkCompleto}', '${doc.archivo}')" style="display: inline-block; background: #0a192f; color: #fef08a; font-weight: 700; font-size: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid #d4af37; cursor: pointer;">📥 Descargar Archivo</button>`
+          : `<a href="${linkCompleto}" target="_blank" rel="noopener noreferrer" style="display: inline-block; background: #0a192f; color: #fef08a; text-decoration: none; font-weight: 700; font-size: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid #d4af37;">📥 Descargar Archivo</a>`;
+
         filasTabla += `
           <tr>
             <td style="padding: 10px 12px; border: 1px solid #cbd5e1; font-weight: 600; color: #1e293b;">
@@ -802,9 +853,7 @@
               <span style="font-size: 11px; font-weight: 700; padding: 3px 8px; border-radius: 4px; background: ${doc.tipo === 'PDF' ? '#fee2e2; color: #991b1b;' : '#dbeafe; color: #1e40af;'}">${doc.tipo}</span>
             </td>
             <td style="padding: 10px 12px; border: 1px solid #cbd5e1; text-align: center;">
-              <a href="${linkCompleto}" target="_blank" download="${doc.archivo}" style="display: inline-block; background: #0a192f; color: #fef08a; text-decoration: none; font-weight: 700; font-size: 12px; padding: 6px 14px; border-radius: 6px; border: 1px solid #d4af37;">
-                📥 Descargar Archivo
-              </a>
+              ${botonAccion}
             </td>
           </tr>
         `;
@@ -842,6 +891,21 @@
             .paper { border: none; box-shadow: none; padding: 0; max-width: 100%; }
           }
         </style>
+        <script>
+          function descargarImagen(url, nombreArchivo) {
+            fetch(url)
+              .then(function(res) { return res.blob(); })
+              .then(function(blob) {
+                var a = document.createElement('a');
+                a.href = window.URL.createObjectURL(blob);
+                a.download = nombreArchivo;
+                document.body.appendChild(a);
+                a.click();
+                document.body.removeChild(a);
+              })
+              .catch(function() { window.open(url, '_blank'); });
+          }
+        <\/script>
       </head>
       <body>
         <div class="top-bar">
@@ -908,24 +972,21 @@
   }
 
   // ==============================================================
-  // REGISTRO DE SERVICE WORKER CON BÚSQUEDA FORZADA DE ACTUALIZACIONES
+  // REGISTRO DE SERVICE WORKER CON DETECCIÓN EN SEGUNDO PLANO
   // ==============================================================
   if ('serviceWorker' in navigator) {
     window.addEventListener('load', function() {
       navigator.serviceWorker.register('./sw.js', { updateViaCache: 'none' })
         .then(function(reg) {
+          // 1. Revisa cambios al abrir
           reg.update();
 
-          reg.onupdatefound = function() {
-            const installingWorker = reg.installing;
-            installingWorker.onstatechange = function() {
-              if (installingWorker.state === 'installed') {
-                if (navigator.serviceWorker.controller) {
-                  window.location.reload();
-                }
-              }
-            };
-          };
+          // 2. Revisa cambios cada vez que el usuario vuelve a abrir la app minimizada
+          document.addEventListener('visibilitychange', function() {
+            if (document.visibilityState === 'visible') {
+              reg.update();
+            }
+          });
         })
         .catch(function(e) { console.log('Error offline', e); });
 
